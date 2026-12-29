@@ -58,39 +58,44 @@ func (p KeysCompletionProvider) Complete(
 	if len(proposedPaths) == 0 {
 		return nil
 	}
+	// The SDK can list both a field and its array elements as children.
+	// Prefer the element path, which is sometimes the only one present.
+	arrayFields := make(map[string]bool)
+	for _, child := range proposedPaths {
+		if field, ok := strings.CutSuffix(child, "[*]"); ok {
+			arrayFields[field] = true
+		}
+	}
 	items := make([]messages.CompletionItem, 0, len(proposedPaths))
 	for _, proposedPath := range proposedPaths {
-		// Skip read-only properties.
-		if excludedCompletionPaths[proposedPath] {
+		field, isArray := strings.CutSuffix(proposedPath, "[*]")
+		if excludedCompletionPaths[field] || arrayFields[proposedPath] {
 			continue
 		}
-		// Extract the last part of the path -- property name.
-		if i := strings.LastIndex(proposedPath, "."); i != -1 {
-			proposedPath = proposedPath[i+1:]
-		}
-		prop := p.docs.GetProperty(node.Kind, path+"."+proposedPath)
+		key := field[strings.LastIndex(field, ".")+1:]
+		prop := p.docs.GetProperty(node.Kind, proposedPath)
 		var insertText string
-		isRootSpecOrMetadata := path == "$" && (proposedPath == "spec" || proposedPath == "metadata")
+		isRootSpecOrMetadata := path == "$" && (key == "spec" || key == "metadata")
 		switch {
 		case line.GetColonIndex() != -1:
 			// If the line has a colon, the proposed property name is inserted as-is
 			// without appending an extra colon. This ensures that the insertion
 			// respects the existing structure of the YAML document.
-			insertText = proposedPath
+			insertText = key
+		case isArray:
+			insertText = key + ":\n" + strings.Repeat(" ", line.GetIndent()) + "- "
 		case (prop == nil || len(prop.ChildrenPaths) == 0) && !isRootSpecOrMetadata:
 			// Proposed path is a simple value node.
-			insertText = proposedPath + ": "
-		case strings.HasSuffix(proposedPath, "[*]"):
-			insertText = strings.TrimSuffix(proposedPath, "[*]") + ":\n" + strings.Repeat(" ", line.GetIndent()) + "- "
+			insertText = key + ": "
 		default:
 			// Proposed path has children nodes and therefore continues on the next line.
 			// FIXME: This needs to be handled better, we should either detect default
 			// tabstop character or use workspace/configuration or expose LS config option.
-			insertText = proposedPath + ":\n" + strings.Repeat(" ", line.GetIndent()+2)
+			insertText = key + ":\n" + strings.Repeat(" ", line.GetIndent()+2)
 		}
 
 		items = append(items, messages.CompletionItem{
-			Label:            proposedPath,
+			Label:            key,
 			Kind:             messages.PropertyCompletion,
 			InsertText:       insertText,
 			InsertTextFormat: messages.PlainTextTextFormat,
