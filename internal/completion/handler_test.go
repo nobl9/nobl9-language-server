@@ -407,7 +407,7 @@ spec:
 			},
 			expected: []messages.CompletionItem{
 				{
-					Label:            "objectives[*]",
+					Label:            "objectives",
 					Kind:             messages.PropertyCompletion,
 					InsertText:       "objectives:\n          - ",
 					InsertTextFormat: messages.PlainTextTextFormat,
@@ -455,6 +455,37 @@ spec:
 			}
 
 			assert.ElementsMatch(t, test.expected, items)
+		})
+	}
+}
+
+func TestArrayKeyCompletion(t *testing.T) {
+	t.Parallel()
+	docs, err := sdkdocs.New()
+	require.NoError(t, err)
+	provider := NewKeysCompletionProvider(docs)
+
+	for _, test := range []struct{ line, want string }{
+		{"  al", "alertPolicies:\n  - "},
+		{"  alertPolicies:", "alertPolicies"},
+	} {
+		t.Run(test.line, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := files.ParseSimpleObjectFile("apiVersion: n9/v1alpha\nkind: SLO\nspec:\n" + test.line)
+			require.NoError(t, err)
+			line := file[0].Doc.FindLine(3)
+			items := provider.Complete(t.Context(), messages.CompletionParams{}, file, file[0], line)
+
+			var suggestions []string
+			for _, item := range items {
+				assert.NotContains(t, item.Label, "[*]")
+				assert.NotContains(t, item.InsertText, "[*]")
+				if item.Label == "alertPolicies" {
+					suggestions = append(suggestions, item.InsertText)
+				}
+			}
+			assert.Equal(t, []string{test.want}, suggestions)
 		})
 	}
 }
